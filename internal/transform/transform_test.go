@@ -159,6 +159,26 @@ func findByName(t *testing.T, resources []*manifests.Resource, name string) *man
 	return nil
 }
 
+func findByKindName(t *testing.T, resources []*manifests.Resource, kind, name string) *manifests.Resource {
+	t.Helper()
+	for _, r := range resources {
+		if r.Kind() == kind && r.Name() == name {
+			return r
+		}
+	}
+	t.Fatalf("%s %q not found", kind, name)
+	return nil
+}
+
+func encodeResource(t *testing.T, r *manifests.Resource) string {
+	t.Helper()
+	out, err := manifests.EncodeStream([]*manifests.Resource{r})
+	if err != nil {
+		t.Fatalf("EncodeStream: %v", err)
+	}
+	return string(out)
+}
+
 func TestPerZoneSplit(t *testing.T) {
 	res := run(t, policyZonal(t), srcDeployment, srcService)
 	if len(res.Resources) != 4 {
@@ -350,30 +370,109 @@ func TestRecreateStrategyRejected(t *testing.T) {
 	}
 }
 
-func TestHPAZonalModeRejected(t *testing.T) {
-	err := runErr(t, policyZonal(t), srcDeployment, srcHPA)
-	if !strings.Contains(err.Error(), "HPA fan-out") {
-		t.Fatalf("error = %q, want HPA fan-out message", err)
+func TestHPAZonalFanOut(t *testing.T) {
+	res := run(t, policyZonal(t), srcDeployment, srcHPA)
+	if len(res.Resources) != 6 {
+		t.Fatalf("got %d resources, want 6 (3 Deployments + 3 HPAs)", len(res.Resources))
+	}
+	for _, zone := range []string{"eu-west-1a", "eu-west-1b", "eu-west-1c"} {
+		name := "payments-" + zone
+		findByKindName(t, res.Resources, "Deployment", name)
+		hpa := findByKindName(t, res.Resources, "HorizontalPodAutoscaler", name)
+
+		if got := hpa.Get("spec", "scaleTargetRef", "name").Value; got != name {
+			t.Fatalf("%s: scaleTargetRef.name = %q", name, got)
+		}
+		if got := hpa.Get("spec", "scaleTargetRef", "kind").Value; got != "Deployment" {
+			t.Fatalf("%s: scaleTargetRef.kind = %q", name, got)
+		}
+		if got := hpa.Get("spec", "minReplicas").Value; got != "3" {
+			t.Fatalf("%s: minReplicas = %q, want 3", name, got)
+		}
+		if got := hpa.Get("spec", "maxReplicas").Value; got != "12" {
+			t.Fatalf("%s: maxReplicas = %q, want 12", name, got)
+		}
+	}
+	for _, r := range res.Resources {
+		if r.Kind() == "HorizontalPodAutoscaler" && r.Name() == "payments" {
+			t.Fatal("source HPA was retained in zonal mode")
+		}
 	}
 }
 
 func TestHPACoexistKeepsSourceAndNotes(t *testing.T) {
 	res := run(t, transformPolicy, srcDeployment, srcHPA)
-	if len(res.Resources) != 5 {
-		t.Fatalf("got %d resources, want 5", len(res.Resources))
+	if len(res.Resources) != 8 {
+		t.Fatalf("got %d resources, want 8 (source + 3 zonal Deployments + source HPA + 3 zonal HPAs)", len(res.Resources))
 	}
-	var found bool
+	findByKindName(t, res.Resources, "HorizontalPodAutoscaler", "payments")
+	findByKindName(t, res.Resources, "HorizontalPodAutoscaler", "payments-eu-west-1a")
+
+	var capacity, argo bool
 	for _, n := range res.Notes {
-		if strings.Contains(n, "source HPA still targets") {
-			found = true
+		if strings.Contains(n, "coexist source declares 6-18 replicas") &&
+			strings.Contains(n, "zonal aggregate declares 9-36") &&
+			strings.Contains(n, "combined 15-54") {
+			capacity = true
+		}
+		if strings.Contains(n, "ignoreDifferences") && strings.Contains(n, "RespectIgnoreDifferences=true") {
+			argo = true
 		}
 	}
-	if !found {
-		t.Fatalf("expected an HPA note, got %v", res.Notes)
+	if !capacity {
+		t.Fatalf("expected a coexistence capacity note, got %v", res.Notes)
 	}
-	child := findByName(t, res.Resources, "payments-eu-west-1a")
+	if !argo {
+		t.Fatalf("expected an Argo CD replica ownership note, got %v", res.Notes)
+	}
+
+	child := findByKindName(t, res.Resources, "Deployment", "payments-eu-west-1a")
 	if got := child.Get("spec", "replicas").Value; got != "3" {
 		t.Fatalf("child replicas = %q, want 3", got)
+	}
+}
+
+func TestHPAFanOutPreservesFields(t *testing.T) {
+	src := replaceOnce(t, srcHPA, "  minReplicas: 6", `  futureField: true
+  metrics:
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+  minReplicas: 6`)
+	src = "# vendor hpa comment\n" + src
+
+	res := run(t, transformPolicy, srcDeployment, src)
+	hpa := findByKindName(t, res.Resources, "HorizontalPodAutoscaler", "payments-eu-west-1a")
+	out := encodeResource(t, hpa)
+	for _, want := range []string{"# vendor hpa comment", "futureField", "name: memory", "averageUtilization: 70", "stabilizationWindowSeconds: 300"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output lost %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestSplitGlobalReplicas(t *testing.T) {
+	pol := replaceOnce(t, transformPolicy,
+		"mode: perZone\n    minPerZone: 3\n    maxPerZone: 12",
+		"mode: splitGlobal\n    globalMin: 10\n    globalMax: 37")
+	res := run(t, pol, srcDeployment, srcHPA)
+
+	hpa := findByKindName(t, res.Resources, "HorizontalPodAutoscaler", "payments-eu-west-1a")
+	if got := hpa.Get("spec", "minReplicas").Value; got != "4" {
+		t.Fatalf("minReplicas = %q, want 4 (ceil(10/3))", got)
+	}
+	if got := hpa.Get("spec", "maxReplicas").Value; got != "12" {
+		t.Fatalf("maxReplicas = %q, want 12 (floor(37/3))", got)
+	}
+	dep := findByKindName(t, res.Resources, "Deployment", "payments-eu-west-1a")
+	if got := dep.Get("spec", "replicas").Value; got != "4" {
+		t.Fatalf("Deployment replicas = %q, want 4", got)
 	}
 }
 

@@ -65,8 +65,8 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: payments
-  minReplicas: 3
-  maxReplicas: 12
+  minReplicas: 9
+  maxReplicas: 36
 `
 
 const twinDeployment = `apiVersion: apps/v1
@@ -251,6 +251,138 @@ spec:
 	}
 }
 
+func TestHPAValidationRules(t *testing.T) {
+	externalMetric := `  metrics:
+    - type: External
+      external:
+        metric:
+          name: queue_depth
+        target:
+          type: Value
+          value: "10"
+`
+	objectAverageMetric := `  metrics:
+    - type: Object
+      object:
+        describedObject:
+          apiVersion: v1
+          kind: Service
+          name: payments
+        metric:
+          name: requests_per_second
+        target:
+          type: AverageValue
+          averageValue: "100"
+`
+	policyOptIn := replaceOnce(t, basePolicy, "  replicas:",
+		"  scaling:\n    allowNonPartitionedMetrics: true\n  replicas:")
+	policyLowMax := replaceOnce(t, basePolicy,
+		"minPerZone: 3\n    maxPerZone: 12", "minPerZone: 1\n    maxPerZone: 2")
+
+	tests := []struct {
+		name     string
+		pol      string
+		docs     []string
+		wantErr  string
+		wantWarn string
+	}{
+		{
+			name:    "v1 HPA targeted",
+			pol:     basePolicy,
+			docs:    []string{deployment, replaceOnce(t, hpa, "autoscaling/v2", "autoscaling/v1")},
+			wantErr: "only autoscaling/v2",
+		},
+		{
+			name:    "external metric rejected by default",
+			pol:     basePolicy,
+			docs:    []string{deployment, replaceOnce(t, hpa, "  maxReplicas: 36", "  maxReplicas: 36\n"+externalMetric)},
+			wantErr: "allowNonPartitionedMetrics",
+		},
+		{
+			name:     "external metric opt-in warns",
+			pol:      policyOptIn,
+			docs:     []string{deployment, replaceOnce(t, hpa, "  maxReplicas: 36", "  maxReplicas: 36\n"+externalMetric)},
+			wantWarn: "zonal HPAs will scale independently",
+		},
+		{
+			name:    "object averageValue diagnostic",
+			pol:     basePolicy,
+			docs:    []string{deployment, replaceOnce(t, hpa, "  maxReplicas: 36", "  maxReplicas: 36\n"+objectAverageMetric)},
+			wantErr: "divides the same value by its own pod count",
+		},
+		{
+			name:     "per-zone values equal source",
+			pol:      basePolicy,
+			docs:     []string{deployment, replaceOnce(t, hpa, "minReplicas: 9\n  maxReplicas: 36", "minReplicas: 3\n  maxReplicas: 12")},
+			wantWarn: "aggregate capacity becomes",
+		},
+		{
+			name:    "aggregate max below source min",
+			pol:     policyLowMax,
+			docs:    []string{deployment, hpa},
+			wantErr: "below source minReplicas",
+		},
+		{
+			name: "owner reference to source deployment",
+			pol:  basePolicy,
+			docs: []string{deployment, replaceOnce(t, hpa, "  namespace: payments",
+				"  namespace: payments\n  ownerReferences:\n    - apiVersion: apps/v1\n      kind: Deployment\n      name: payments\n      uid: \"123\"")},
+			wantErr: "garbage-collected",
+		},
+		{
+			name: "reserved label on HPA",
+			pol:  basePolicy,
+			docs: []string{deployment, replaceOnce(t, hpa, "  namespace: payments",
+				"  namespace: payments\n  labels:\n    zonal-transformer.io/zone: eu-west-1a")},
+			wantErr: "reserved label",
+		},
+		{
+			name: "malformed metric",
+			pol:  basePolicy,
+			docs: []string{deployment, replaceOnce(t, hpa, "  maxReplicas: 36",
+				"  maxReplicas: 36\n  metrics:\n    - type: Resource\n      resource:\n        name: cpu\n        target:\n          type: Utilization\n          averageUtilization: 0")},
+			wantErr: "between 1 and 100",
+		},
+		{
+			name: "generated HPA name collision",
+			pol:  basePolicy,
+			docs: []string{deployment, hpa, `apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: payments-eu-west-1a
+  namespace: payments
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ghost
+  maxReplicas: 2
+`},
+			wantErr: "collides with existing",
+		},
+		{
+			name:     "HPA in another namespace",
+			pol:      basePolicy,
+			docs:     []string{deployment, replaceOnce(t, hpa, "  namespace: payments", "  namespace: other")},
+			wantWarn: "same name exists in namespace(s): payments",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rep := runValidation(t, tt.pol, tt.docs...)
+			if tt.wantErr != "" {
+				assertFinding(t, rep, SeverityError, tt.wantErr)
+			} else if rep.HasErrors() {
+				t.Fatalf("unexpected errors:\n%s", rep)
+			}
+			if tt.wantWarn != "" {
+				assertFinding(t, rep, SeverityWarning, tt.wantWarn)
+			}
+		})
+	}
+}
+
 func runValidation(t *testing.T, pol string, docs ...string) Report {
 	t.Helper()
 	p, err := policy.Parse([]byte(pol))
@@ -355,7 +487,7 @@ func TestPreTransform(t *testing.T) {
 		{
 			name:    "hpa min greater than max",
 			pol:     basePolicy,
-			docs:    []string{deployment, replaceOnce(t, hpa, "maxReplicas: 12", "maxReplicas: 2")},
+			docs:    []string{deployment, replaceOnce(t, hpa, "maxReplicas: 36", "maxReplicas: 2")},
 			wantErr: "minReplicas",
 		},
 		{

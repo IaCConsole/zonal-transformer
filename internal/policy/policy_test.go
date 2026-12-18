@@ -198,9 +198,21 @@ func TestParseAndValidateErrors(t *testing.T) {
 			wantErr: "targets[0].namespace is required",
 		},
 		{
-			name:    "splitGlobal not implemented",
+			name:    "splitGlobal requires global fields",
 			in:      strings.Replace(validPolicy, "mode: perZone", "mode: splitGlobal", 1),
-			wantErr: `replicas.mode "splitGlobal" is not implemented`,
+			wantErr: "only valid with mode",
+		},
+		{
+			name:    "perZone rejects global fields",
+			in:      replaceOncePolicy(validPolicy, "maxPerZone: 12", "maxPerZone: 12\n    globalMin: 9"),
+			wantErr: "only valid with mode",
+		},
+		{
+			name: "splitGlobal max below zone count",
+			in: replaceOncePolicy(replaceOncePolicy(
+				validPolicy, "mode: perZone", "mode: splitGlobal"),
+				"minPerZone: 3\n    maxPerZone: 12", "globalMin: 2\n    globalMax: 2"),
+			wantErr: "must be >= the number of zones",
 		},
 		{
 			name:    "min greater than max",
@@ -258,6 +270,46 @@ func TestParseAndValidateErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPerZoneDerivation(t *testing.T) {
+	tests := []struct {
+		name    string
+		r       Replicas
+		zones   int
+		wantMin int
+		wantMax int
+	}{
+		{"perZone explicit", Replicas{Mode: ReplicaModePerZone, MinPerZone: intPtr(3), MaxPerZone: intPtr(12)}, 3, 3, 12},
+		{"split exact", Replicas{Mode: ReplicaModeSplitGlobal, GlobalMin: intPtr(9), GlobalMax: intPtr(36)}, 3, 3, 12},
+		{"split rounds min up and max down", Replicas{Mode: ReplicaModeSplitGlobal, GlobalMin: intPtr(10), GlobalMax: intPtr(37)}, 3, 4, 12},
+		{"split small range", Replicas{Mode: ReplicaModeSplitGlobal, GlobalMin: intPtr(2), GlobalMax: intPtr(3)}, 3, 1, 1},
+		{"split zero minimum", Replicas{Mode: ReplicaModeSplitGlobal, GlobalMin: intPtr(0), GlobalMax: intPtr(3)}, 3, 0, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			min, err := tt.r.PerZoneMin(tt.zones)
+			if err != nil {
+				t.Fatalf("PerZoneMin: %v", err)
+			}
+			max, err := tt.r.PerZoneMax(tt.zones)
+			if err != nil {
+				t.Fatalf("PerZoneMax: %v", err)
+			}
+			if min != tt.wantMin || max != tt.wantMax {
+				t.Fatalf("got min=%d max=%d, want min=%d max=%d", min, max, tt.wantMin, tt.wantMax)
+			}
+		})
+	}
+}
+
+func intPtr(i int) *int { return &i }
+
+func replaceOncePolicy(s, old, new string) string {
+	if !strings.Contains(s, old) {
+		panic("policy fixture does not contain " + old)
+	}
+	return strings.Replace(s, old, new, 1)
 }
 
 func TestIntOrString(t *testing.T) {

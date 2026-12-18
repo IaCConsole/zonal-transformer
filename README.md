@@ -7,10 +7,9 @@ It is designed for teams that keep using upstream Helm charts and run
 Argo CD, EKS and Istio: the transformer sits between rendering and sync, so
 Argo CD still owns the final manifests.
 
-> **Status: early MVP (M4).** The current implementation parses and re-encodes
-> Kubernetes manifest streams deterministically, strictly validates a
-> `ZonalPolicy`, runs pre-transform safety checks, and splits Deployments per
-> zone. HPA fan-out lands next.
+> **Status: early MVP (M5).** Deployments are split per zone, HPAs are fanned out
+> per zone, and typed Deployment/HPA views back the validation. Argo CD
+> integration and the dry-run report land in M6.
 
 ## Why
 
@@ -81,7 +80,7 @@ spec:
       name: payments
 
   replicas:
-    mode: perZone
+    mode: perZone          # or splitGlobal with globalMin/globalMax
     minPerZone: 3
     maxPerZone: 12
 
@@ -96,6 +95,42 @@ spec:
     maxSkew: 1
     whenUnsatisfiable: ScheduleAnyway
 ```
+
+## Replica semantics and HPA fan-out
+
+- `replicas.mode: perZone` uses `minPerZone`/`maxPerZone` for every zone.
+- `replicas.mode: splitGlobal` treats `globalMin`/`globalMax` as workload
+  totals: per-zone min is `ceil(globalMin / zones)` and per-zone max is
+  `floor(globalMax / zones)`. Rounding never under-provisions the aggregate
+  minimum and never exceeds the aggregate maximum.
+- Every targeted HPA is fanned out into one HPA per zone, targeting that
+  zone's Deployment. Metrics, behavior, annotations and unknown fields are
+  preserved. Only `autoscaling/v2` is supported.
+- `Object` and `External` metrics are rejected by default: every zonal HPA
+  would read the same value. Opt in with
+  `spec.scaling.allowNonPartitionedMetrics`. Zonal HPAs then scale
+  independently and may over-provision. The transformer cannot verify zone
+  partitioning from YAML.
+
+### Argo CD integration prerequisite
+
+Generated Deployments are HPA-managed but keep `spec.replicas` initialized to
+the per-zone minimum, so a newly created Deployment never starts at one
+replica. Argo CD must not overwrite the HPA:
+
+```yaml
+syncPolicy:
+  syncOptions:
+    - RespectIgnoreDifferences=true
+ignoreDifferences:
+  - group: apps
+    kind: Deployment
+    jsonPointers:
+      - /spec/replicas
+```
+
+Without `RespectIgnoreDifferences=true`, ignored fields are still applied
+during sync and the HPA's scaling is reset.
 
 ## Where it fits
 
@@ -161,6 +196,10 @@ YAML tree.
   supplied.
 - Duplicate YAML mapping keys are detected for scalar keys only; alias nodes
   and complex keys are not exhaustively checked.
+- Per-zone HPAs share no state: aggregate scaling differs from one global HPA,
+  and stabilization windows apply independently per zone.
+- Metric partitioning across zones, metrics adapter availability, HPA
+  controller behavior and actual capacity cannot be verified statically.
 
 ## Development
 
@@ -200,7 +239,7 @@ internal/version/        build version
 - [x] M2: policy model and strict validation
 - [x] M3: pre-transform safety validation
 - [x] M4: per-zone Deployment transformation
-- [ ] M5: per-zone HPA transformation
+- [x] M5: per-zone HPA transformation
 - [ ] M6: migration modes (`coexist` / `zonal`) and dry-run report
 - [ ] M7: golden tests, docs, `v0.1.0`
 

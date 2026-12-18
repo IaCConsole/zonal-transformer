@@ -72,6 +72,7 @@ type Spec struct {
 	Replicas     *Replicas     `yaml:"replicas"`
 	Availability *Availability `yaml:"availability"`
 	Topology     *Topology     `yaml:"topology"`
+	Scaling      *Scaling      `yaml:"scaling"`
 }
 
 // Target identifies one workload to transform.
@@ -81,11 +82,70 @@ type Target struct {
 	Name      string `yaml:"name"`
 }
 
-// Replicas describes per-zone replica bounds.
+// Replicas describes replica bounds. The meaning of the fields depends on
+// Mode: perZone fields are per Availability Zone, global fields apply to the
+// whole workload.
 type Replicas struct {
 	Mode       ReplicaMode `yaml:"mode"`
 	MinPerZone *int        `yaml:"minPerZone"`
 	MaxPerZone *int        `yaml:"maxPerZone"`
+	GlobalMin  *int        `yaml:"globalMin"`
+	GlobalMax  *int        `yaml:"globalMax"`
+}
+
+// Scaling groups autoscaling safety settings.
+type Scaling struct {
+	// AllowNonPartitionedMetrics accepts Object/External metrics, which are
+	// typically shared by every zonal HPA. Default false.
+	AllowNonPartitionedMetrics bool `yaml:"allowNonPartitionedMetrics"`
+}
+
+// PerZoneMin returns the effective minimum replicas per zone for n zones.
+func (r *Replicas) PerZoneMin(n int) (int, error) {
+	if r == nil {
+		return 0, fmt.Errorf("spec.replicas is required")
+	}
+	if n < 1 {
+		return 0, fmt.Errorf("zone count must be >= 1")
+	}
+	switch r.Mode {
+	case ReplicaModePerZone:
+		if r.MinPerZone == nil {
+			return 0, fmt.Errorf("replicas.minPerZone is required for mode %q", r.Mode)
+		}
+		return *r.MinPerZone, nil
+	case ReplicaModeSplitGlobal:
+		if r.GlobalMin == nil {
+			return 0, fmt.Errorf("replicas.globalMin is required for mode %q", r.Mode)
+		}
+		return (*r.GlobalMin + n - 1) / n, nil
+	default:
+		return 0, fmt.Errorf("unsupported replicas.mode %q", r.Mode)
+	}
+}
+
+// PerZoneMax returns the effective maximum replicas per zone for n zones.
+func (r *Replicas) PerZoneMax(n int) (int, error) {
+	if r == nil {
+		return 0, fmt.Errorf("spec.replicas is required")
+	}
+	if n < 1 {
+		return 0, fmt.Errorf("zone count must be >= 1")
+	}
+	switch r.Mode {
+	case ReplicaModePerZone:
+		if r.MaxPerZone == nil {
+			return 0, fmt.Errorf("replicas.maxPerZone is required for mode %q", r.Mode)
+		}
+		return *r.MaxPerZone, nil
+	case ReplicaModeSplitGlobal:
+		if r.GlobalMax == nil {
+			return 0, fmt.Errorf("replicas.globalMax is required for mode %q", r.Mode)
+		}
+		return *r.GlobalMax / n, nil
+	default:
+		return 0, fmt.Errorf("unsupported replicas.mode %q", r.Mode)
+	}
 }
 
 // Availability groups migration and rollout settings.

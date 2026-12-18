@@ -81,56 +81,6 @@ func checkServices(resources []*manifests.Resource, rep *Report) {
 	}
 }
 
-func checkHPAs(idx *index, targets *targetSet, p *policy.Policy, rep *Report) map[string]bool {
-	managed := map[string]bool{}
-	seen := map[string]*manifests.Resource{}
-
-	for _, h := range idx.ofKind("HorizontalPodAutoscaler") {
-		var ref struct {
-			APIVersion string `yaml:"apiVersion"`
-			Kind       string `yaml:"kind"`
-			Name       string `yaml:"name"`
-		}
-		n := h.Get("spec", "scaleTargetRef")
-		if n == nil {
-			rep.Errorf(h.String(), "missing spec.scaleTargetRef")
-			continue
-		}
-		if err := n.Decode(&ref); err != nil {
-			rep.Errorf(h.String(), "cannot parse scaleTargetRef: %v", err)
-			continue
-		}
-		if ref.Kind != "Deployment" {
-			continue
-		}
-
-		key := h.Namespace() + "/Deployment/" + ref.Name
-		if prev, ok := seen[key]; ok {
-			rep.Errorf(h.String(), "duplicate HPA target %s (also targeted by %s)", key, prev.String())
-		} else {
-			seen[key] = h
-		}
-
-		matches := idx.find("Deployment", h.Namespace(), ref.Name)
-		if len(matches) == 0 {
-			rep.Warnf(h.String(), "scaleTargetRef points to Deployment %s/%s, which is not in the rendered manifests", h.Namespace(), ref.Name)
-			continue
-		}
-		target := matches[0]
-		managed[target.ID()] = true
-
-		min := intValue(h.Get("spec", "minReplicas"))
-		max := intValue(h.Get("spec", "maxReplicas"))
-		if min != nil && max != nil && *min > *max {
-			rep.Errorf(h.String(), "minReplicas (%d) must be <= maxReplicas (%d)", *min, *max)
-		}
-		if targets.contains(target) && p.Spec.Replicas == nil {
-			rep.Errorf(h.String(), "target %s is HPA-managed; policy spec.replicas is required", target.String())
-		}
-	}
-	return managed
-}
-
 func checkReplicaSafety(targets *targetSet, hpaManaged map[string]bool, rep *Report) {
 	for _, t := range targets.list {
 		replicas := intValue(t.Get("spec", "replicas"))

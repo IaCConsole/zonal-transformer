@@ -277,9 +277,11 @@ func applyRollout(spec *yaml.Node, p *policy.Policy) error {
 }
 
 func applyReplicas(spec *yaml.Node, p *policy.Policy) []string {
-	if p.Spec.Replicas != nil && p.Spec.Replicas.MinPerZone != nil {
-		setMapping(spec, "replicas", intNode(*p.Spec.Replicas.MinPerZone))
-		return nil
+	if p.Spec.Replicas != nil {
+		if min, err := p.Spec.Replicas.PerZoneMin(len(p.Spec.Zones)); err == nil {
+			setMapping(spec, "replicas", intNode(min))
+			return nil
+		}
 	}
 	if manifests.MappingValue(spec, "replicas") == nil {
 		return []string{"source has no spec.replicas: generated Deployments will default to 1 replica"}

@@ -257,6 +257,81 @@ spec:
           type: Utilization
           averageUtilization: 60
 ---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: payments-eu-west-1a
+  namespace: payments
+  labels:
+    zonal-transformer.io/zone: eu-west-1a
+    zonal-transformer.io/source: payments
+    zonal-transformer.io/policy: payments
+    zonal-transformer.io/managed-by: zonal-transformer
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: payments-eu-west-1a
+  minReplicas: 3
+  maxReplicas: 12
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: payments-eu-west-1b
+  namespace: payments
+  labels:
+    zonal-transformer.io/zone: eu-west-1b
+    zonal-transformer.io/source: payments
+    zonal-transformer.io/policy: payments
+    zonal-transformer.io/managed-by: zonal-transformer
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: payments-eu-west-1b
+  minReplicas: 3
+  maxReplicas: 12
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: payments-eu-west-1c
+  namespace: payments
+  labels:
+    zonal-transformer.io/zone: eu-west-1c
+    zonal-transformer.io/source: payments
+    zonal-transformer.io/policy: payments
+    zonal-transformer.io/managed-by: zonal-transformer
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: payments-eu-west-1c
+  minReplicas: 3
+  maxReplicas: 12
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:

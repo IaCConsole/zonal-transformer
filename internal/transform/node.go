@@ -120,3 +120,14 @@ func sortedKeys[V any](m map[string]V) []string {
 	sort.Strings(keys)
 	return keys
 }
+
+func intValue(n *yaml.Node) *int {
+	if n == nil || n.Kind != yaml.ScalarNode {
+		return nil
+	}
+	i, err := strconv.Atoi(n.Value)
+	if err != nil {
+		return nil
+	}
+	return &i
+}

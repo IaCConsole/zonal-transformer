@@ -43,7 +43,7 @@ func (p *Policy) Validate() error {
 
 	validateZones(p.Spec.Zones, add)
 	validateTargets(p.Spec.Targets, add)
-	validateReplicas(p.Spec.Replicas, add)
+	validateReplicas(p.Spec.Replicas, len(p.Spec.Zones), add)
 	validateAvailability(p.Spec.Availability, add)
 	validateTopology(p.Spec.Topology, add)
 
@@ -93,29 +93,56 @@ func validateTargets(targets []Target, add func(string, ...any)) {
 	}
 }
 
-func validateReplicas(r *Replicas, add func(string, ...any)) {
+func validateReplicas(r *Replicas, zoneCount int, add func(string, ...any)) {
 	if r == nil {
 		return
 	}
 	switch r.Mode {
 	case ReplicaModePerZone:
+		if r.GlobalMin != nil || r.GlobalMax != nil {
+			add("replicas.globalMin/globalMax are only valid with mode %q", ReplicaModeSplitGlobal)
+		}
+		if r.MinPerZone == nil {
+			add("replicas.minPerZone is required")
+		} else if *r.MinPerZone < 0 {
+			add("replicas.minPerZone must be >= 0, got %d", *r.MinPerZone)
+		}
+		if r.MaxPerZone == nil {
+			add("replicas.maxPerZone is required")
+		} else if *r.MaxPerZone < 1 {
+			add("replicas.maxPerZone must be >= 1, got %d", *r.MaxPerZone)
+		}
+		if r.MinPerZone != nil && r.MaxPerZone != nil && *r.MinPerZone > *r.MaxPerZone {
+			add("replicas.minPerZone (%d) must be <= maxPerZone (%d)", *r.MinPerZone, *r.MaxPerZone)
+		}
 	case ReplicaModeSplitGlobal:
-		add("replicas.mode %q is not implemented yet", ReplicaModeSplitGlobal)
+		if r.MinPerZone != nil || r.MaxPerZone != nil {
+			add("replicas.minPerZone/maxPerZone are only valid with mode %q", ReplicaModePerZone)
+		}
+		if r.GlobalMin == nil {
+			add("replicas.globalMin is required")
+		} else if *r.GlobalMin < 0 {
+			add("replicas.globalMin must be >= 0, got %d", *r.GlobalMin)
+		}
+		if r.GlobalMax == nil {
+			add("replicas.globalMax is required")
+		} else if *r.GlobalMax < 1 {
+			add("replicas.globalMax must be >= 1, got %d", *r.GlobalMax)
+		}
+		if r.GlobalMin != nil && r.GlobalMax != nil && *r.GlobalMin > *r.GlobalMax {
+			add("replicas.globalMin (%d) must be <= globalMax (%d)", *r.GlobalMin, *r.GlobalMax)
+		}
+		if zoneCount >= 1 && r.GlobalMin != nil && r.GlobalMax != nil && *r.GlobalMin <= *r.GlobalMax {
+			min, _ := r.PerZoneMin(zoneCount)
+			max, _ := r.PerZoneMax(zoneCount)
+			if max < 1 {
+				add("replicas.globalMax (%d) must be >= the number of zones (%d) so each zone gets maxReplicas >= 1", *r.GlobalMax, zoneCount)
+			} else if min > max {
+				add("replicas.globalMin %d / globalMax %d distribute to per-zone min %d > max %d", *r.GlobalMin, *r.GlobalMax, min, max)
+			}
+		}
 	default:
-		add("replicas.mode must be %q, got %q", ReplicaModePerZone, r.Mode)
-	}
-	if r.MinPerZone == nil {
-		add("replicas.minPerZone is required")
-	} else if *r.MinPerZone < 0 {
-		add("replicas.minPerZone must be >= 0, got %d", *r.MinPerZone)
-	}
-	if r.MaxPerZone == nil {
-		add("replicas.maxPerZone is required")
-	} else if *r.MaxPerZone < 1 {
-		add("replicas.maxPerZone must be >= 1, got %d", *r.MaxPerZone)
-	}
-	if r.MinPerZone != nil && r.MaxPerZone != nil && *r.MinPerZone > *r.MaxPerZone {
-		add("replicas.minPerZone (%d) must be <= maxPerZone (%d)", *r.MinPerZone, *r.MaxPerZone)
+		add("replicas.mode must be %q or %q, got %q", ReplicaModePerZone, ReplicaModeSplitGlobal, r.Mode)
 	}
 }
 
