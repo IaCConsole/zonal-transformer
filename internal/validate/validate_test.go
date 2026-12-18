@@ -226,7 +226,7 @@ spec:
 			name:    "unsupported Deployment apiVersion",
 			pol:     basePolicy,
 			docs:    []string{replaceOnce(t, deployment, "apiVersion: apps/v1", "apiVersion: apps/v1beta1")},
-			wantErr: "not a apps/v1 Deployment",
+			wantErr: "unsupported Deployment apiVersion",
 		},
 		{
 			name: "request exceeds limit",

@@ -72,7 +72,7 @@ func checkHPAs(idx *index, targets *targetSet, p *policy.Policy, rep *Report) ma
 
 func checkTargetedHPA(h, target *manifests.Resource, p *policy.Policy, rep *Report) {
 	if h.Group() != "autoscaling" || h.Version() != "v2" {
-		rep.Errorf(h.String(), "unsupported HPA apiVersion %q: only autoscaling/v2 is supported", h.APIVersion())
+		rep.Unsupportedf(h.String(), "unsupported HPA apiVersion %q: only autoscaling/v2 is supported", h.APIVersion())
 		return
 	}
 

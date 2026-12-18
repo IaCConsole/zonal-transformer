@@ -9,6 +9,10 @@ import (
 // types) are reported, never skipped.
 func checkTargetDeployments(targets *targetSet, rep *Report) {
 	for _, t := range targets.list {
+		if t.Group() != "apps" || t.Version() != "v1" {
+			rep.Unsupportedf(t.String(), "unsupported Deployment apiVersion %q: only apps/v1 is supported", t.APIVersion())
+			continue
+		}
 		dep, err := kube.Deployment(t)
 		if err != nil {
 			rep.Errorf(t.String(), "%v", err)

@@ -51,7 +51,7 @@ func resolveTargets(idx *index, p *policy.Policy, rep *Report) *targetSet {
 	for _, target := range p.Spec.Targets {
 		label := fmt.Sprintf("%s/%s/%s", target.Kind, target.Namespace, target.Name)
 		if target.Kind != "Deployment" {
-			rep.Errorf(label, "unsupported target kind %q: the MVP transforms Deployments only", target.Kind)
+			rep.Unsupportedf(label, "unsupported target kind %q: the MVP transforms Deployments only", target.Kind)
 			continue
 		}
 		matches := idx.find(target.Kind, target.Namespace, target.Name)

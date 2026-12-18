@@ -7,9 +7,9 @@ It is designed for teams that keep using upstream Helm charts and run
 Argo CD, EKS and Istio: the transformer sits between rendering and sync, so
 Argo CD still owns the final manifests.
 
-> **Status: early MVP (M5).** Deployments are split per zone, HPAs are fanned out
-> per zone, and typed Deployment/HPA views back the validation. Argo CD
-> integration and the dry-run report land in M6.
+> **Status: early MVP (M6).** The CLI now runs the full policy pipeline with a
+> dry-run report. Argo CD deployment packaging and end-to-end field validation
+> are the remaining M7 work.
 
 ## Why
 
@@ -36,27 +36,35 @@ Availability Zone, nor a clear story for what happens when one AZ disappears.
 ## Usage
 
 ```bash
-# normalize a rendered manifest stream
-cat rendered.yaml | zonal-transformer > normalized.yaml
-```
+# transform a rendered manifest stream
+helm template payments ./chart -f values.yaml \
+  | zonal-transformer --policy zonal-policy.yaml \
+  > transformed.yaml
 
-Version:
+# validate and report without writing manifests
+zonal-transformer --policy zonal-policy.yaml --dry-run < rendered.yaml
 
-```bash
+# treat availability warnings as errors
+zonal-transformer --policy zonal-policy.yaml --strict < rendered.yaml
+
+# normalize only (no policy)
+zonal-transformer < rendered.yaml
+
+# version
 zonal-transformer --version
 ```
 
-Planned v0.1 interface:
+The report is written to stderr; manifests go to stdout. On any error nothing
+is written to stdout.
 
-```bash
-helm template payments ./chart -f values.yaml \
-  | zonal-transformer --policy zonal-policy.yaml \
-  > rendered.yaml
-```
+| Exit code | Meaning |
+|---|---|
+| `0` | Success |
+| `1` | Internal error |
+| `2` | Invalid input, policy, or unsafe manifest configuration |
+| `3` | Unsupported resource or API version for the requested transformation |
 
-## Policy (planned v0.1)
-
-The policy format is not implemented yet. The intended shape is:
+## Policy
 
 ```yaml
 apiVersion: zonal-transformer.io/v1alpha1
@@ -132,6 +140,26 @@ ignoreDifferences:
 Without `RespectIgnoreDifferences=true`, ignored fields are still applied
 during sync and the HPA's scaling is reset.
 
+## Migration workflow
+
+`coexist` (the default) keeps the source Deployment and HPA while adding the
+zonal Deployments and HPAs. Cutover and rollback are staged Git commits, not a
+single sync:
+
+1. **Coexist** - set `migrationMode: coexist` and sync. Verify that the zonal
+   Deployments are Ready, the zonal HPAs have metrics, and Services have healthy
+   endpoints. The report lists declared source and zonal replica ranges; it is
+   not a health check.
+2. **Cutover** - change to `migrationMode: zonal` and sync. The zonal HPAs
+   already exist from step 1; this sync only removes the source Deployment and
+   HPA.
+3. **Rollback** - change back to `coexist` and sync first. Wait for the source
+   Deployment and HPA to be Ready. Only then disable the policy or remove the
+   zonal configuration to prune the zonal resources.
+
+Removing a zone from `spec.zones` prunes its Deployment and HPA. Verify that the
+remaining zones have N-1 capacity before doing so.
+
 ## Where it fits
 
 ```text
@@ -201,6 +229,42 @@ YAML tree.
 - Metric partitioning across zones, metrics adapter availability, HPA
   controller behavior and actual capacity cannot be verified statically.
 
+## Backward compatibility
+
+- Running without `--policy` still normalizes a manifest stream.
+- The policy API is additive: `perZone` policies are unchanged. `splitGlobal`
+  requires `globalMin`/`globalMax`; `scaling.allowNonPartitionedMetrics` is
+  opt-in.
+- `coexist` remains the default migration mode; `zonal` is explicit.
+- Non-targeted resources are passed through unchanged.
+- Targeted HPAs must be `autoscaling/v2`; non-targeted HPAs pass through.
+- HPA-managed generated Deployments keep `spec.replicas` at the per-zone
+  minimum, so Argo CD must be configured as described above.
+- Generated names are deterministic and stable across runs.
+- The policy API is `v1alpha1` and may change before v1.0.
+
+## Known limitations and open concerns
+
+Kept up to date as the project evolves.
+
+- Argo CD must set `RespectIgnoreDifferences=true` for `/spec.replicas`, or sync
+  overwrites HPA scaling.
+- `Object`/`External` metric fan-out can over-provision; zone partitioning
+  cannot be verified from YAML.
+- Per-zone HPAs scale independently; aggregate behavior and stabilization
+  differ from a single global HPA.
+- Metrics adapter availability, HPA controller timing, actual cluster capacity,
+  node provisioning, AZ health, Service endpoints and Istio locality routing are
+  runtime properties that static transformation cannot verify.
+- N-1 capacity is an operational input, never reported as verified.
+- Duplicate YAML mapping keys are detected for scalar keys only; aliases and
+  complex keys are not exhaustively checked.
+- Typed views are pinned to Kubernetes 1.38 API types.
+- Full-stream idempotency in `zonal` mode is deferred to M7.
+- Existing PDBs keep their global scope after transformation.
+- Single-replica workloads can be transformed but cannot provide zero-downtime
+  guarantees.
+
 ## Development
 
 Requires Go (see `go.mod`).
@@ -240,7 +304,7 @@ internal/version/        build version
 - [x] M3: pre-transform safety validation
 - [x] M4: per-zone Deployment transformation
 - [x] M5: per-zone HPA transformation
-- [ ] M6: migration modes (`coexist` / `zonal`) and dry-run report
+- [x] M6: migration modes (`coexist` / `zonal`), dry-run report and CLI pipeline
 - [ ] M7: golden tests, docs, `v0.1.0`
 
 ## License
