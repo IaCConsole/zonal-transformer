@@ -127,6 +127,26 @@ The transformer is intentionally usable outside Argo CD:
 helm template app ./chart | zonal-transformer --policy policy.yaml | kubectl apply --dry-run=server -f -
 ```
 
+## Manifest preservation
+
+Resources stay YAML nodes and are re-emitted from that tree, never from typed
+Kubernetes structs. This preserves unknown fields, vendor extensions, CRDs,
+comments, key order and field values. It does not guarantee byte-for-byte
+formatting: indentation, quoting and document separators are re-emitted by the
+YAML encoder. Preservation is structural and semantic, with comments and styles
+retained where the YAML library supports them.
+
+Typed Kubernetes views (`internal/kube`) are read-only: they are used for
+semantic understanding and validation and are never serialized back into the
+output. Typed decoding is not Kubernetes schema validation or API-server
+admission validation.
+
+## Kubernetes compatibility
+
+Typed views are pinned to `k8s.io/api` and `k8s.io/apimachinery` v0.38.0
+(Kubernetes 1.38 API types). Fields added by other Kubernetes versions are
+ignored by the typed view and preserved in the YAML tree.
+
 ## What it does not guarantee
 
 - `maxUnavailable: 0` and a PodDisruptionBudget do **not** by themselves
@@ -161,7 +181,12 @@ Layout:
 ```text
 cmd/zonal-transformer/   CLI entrypoint
 internal/cli/            argument parsing, exit codes
-internal/manifests/      multi-document YAML stream handling
+internal/kube/           read-only typed Kubernetes views
+internal/manifests/      canonical YAML node layer and stream handling
+internal/naming/         zonal resource names and labels
+internal/policy/         ZonalPolicy API and validation
+internal/transform/      policy-driven manifest transformation
+internal/validate/       cross-resource safety checks
 internal/version/        build version
 ```
 
