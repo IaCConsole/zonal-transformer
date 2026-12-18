@@ -269,6 +269,10 @@ Kept up to date as the project evolves.
 - Re-runs are idempotent but do not re-derive generated resources from a
   changed policy; in `zonal` mode the source workload no longer exists, so edit
   the policy before the first cutover or regenerate from the source manifests.
+- Vendor chart golden fixtures (for example a Helm-rendered ingress-nginx with
+  2- and 3-zone policies) are not included yet. Tests currently use synthetic
+  manifests and the Argo CD example; `kubeconform` validates the example output
+  in CI.
 - Existing PDBs keep their global scope after transformation.
 - Single-replica workloads can be transformed but cannot provide zero-downtime
   guarantees.
