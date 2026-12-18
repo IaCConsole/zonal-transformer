@@ -3,8 +3,6 @@ package validate
 import (
 	"sort"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
 // labelSelector mirrors metav1.LabelSelector.
@@ -98,18 +96,6 @@ func sortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-func mappingKeys(n *yaml.Node) []string {
-	if n == nil || n.Kind != yaml.MappingNode {
-		return nil
-	}
-	keys := make([]string, 0, len(n.Content)/2)
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		keys = append(keys, n.Content[i].Value)
 	}
 	sort.Strings(keys)
 	return keys

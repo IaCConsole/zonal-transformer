@@ -146,9 +146,10 @@ func validateTopology(t *Topology, add func(string, ...any)) {
 	if t == nil {
 		return
 	}
-	if t.Key == "" {
+	switch t.Key {
+	case "":
 		add("topology.key is required")
-	} else if t.Key == ZoneTopologyKey {
+	case ZoneTopologyKey:
 		add("topology.key must not be %q inside a per-zone workload; spread is already scoped by zone affinity", ZoneTopologyKey)
 	}
 	if t.MaxSkew == nil {

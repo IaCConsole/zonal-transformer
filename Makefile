@@ -1,7 +1,8 @@
 BINARY  := zonal-transformer
 VERSION ?= dev
+GOLANGCI_LINT ?= golangci-lint
 
-.PHONY: build test fmt vet check clean
+.PHONY: build test fmt vet lint check clean
 
 build:
 	go build -trimpath \
@@ -16,6 +17,9 @@ fmt:
 
 vet:
 	go vet ./...
+
+lint:
+	$(GOLANGCI_LINT) run
 
 check: fmt vet test
 

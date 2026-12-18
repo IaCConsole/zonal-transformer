@@ -145,6 +145,7 @@ Requires Go (see `go.mod`).
 
 ```bash
 make check     # gofmt, go vet, go test
+make lint      # golangci-lint (v2)
 make build     # bin/zonal-transformer
 ```
 
