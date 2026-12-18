@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 )
 
 func run(t *testing.T, args []string, stdin string) (code int, stdout, stderr string) {
@@ -248,6 +250,105 @@ func TestZonalModeIsIdempotent(t *testing.T) {
 	}
 	if second != first {
 		t.Fatalf("second run changed the stream\n--- first ---\n%s\n--- second ---\n%s", first, second)
+	}
+}
+
+func TestArgoCDExampleRenders(t *testing.T) {
+	dir := filepath.Join("..", "..", "examples", "argocd")
+	policyPath := filepath.Join(dir, "zonal-policy.yaml")
+	rendered, err := os.ReadFile(filepath.Join(dir, "rendered.yaml"))
+	if err != nil {
+		t.Fatalf("read rendered fixture: %v", err)
+	}
+
+	code, first, stderr := run(t, []string{"--policy", policyPath, "--strict"}, string(rendered))
+	if code != ExitOK {
+		t.Fatalf("exit code = %d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	for _, want := range []string{
+		"name: payments-eu-west-1a",
+		"name: payments-eu-west-1b",
+		"name: payments-eu-west-1c",
+	} {
+		if !strings.Contains(first, want) {
+			t.Fatalf("output missing %q:\n%s", want, first)
+		}
+	}
+
+	// Argo CD may render the same revision again; the second render must be a
+	// no-op even in strict mode.
+	code, second, stderr := run(t, []string{"--policy", policyPath, "--strict"}, first)
+	if code != ExitOK {
+		t.Fatalf("second render exit code = %d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	if second != first {
+		t.Fatalf("second render changed the stream\n--- first ---\n%s\n--- second ---\n%s", first, second)
+	}
+}
+
+func TestArgoCDApplicationGuardsReplicas(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "examples", "argocd", "application.yaml"))
+	if err != nil {
+		t.Fatalf("read application: %v", err)
+	}
+	var app struct {
+		Spec struct {
+			IgnoreDifferences []struct {
+				Group        string   `yaml:"group"`
+				Kind         string   `yaml:"kind"`
+				JSONPointers []string `yaml:"jsonPointers"`
+			} `yaml:"ignoreDifferences"`
+			SyncPolicy struct {
+				SyncOptions []string `yaml:"syncOptions"`
+			} `yaml:"syncPolicy"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal(data, &app); err != nil {
+		t.Fatalf("parse application: %v", err)
+	}
+
+	var ignoresReplicas bool
+	for _, d := range app.Spec.IgnoreDifferences {
+		if d.Group == "apps" && d.Kind == "Deployment" {
+			for _, ptr := range d.JSONPointers {
+				if ptr == "/spec/replicas" {
+					ignoresReplicas = true
+				}
+			}
+		}
+	}
+	if !ignoresReplicas {
+		t.Fatal("application example must ignore /spec/replicas for apps/Deployment")
+	}
+
+	var respects bool
+	for _, opt := range app.Spec.SyncPolicy.SyncOptions {
+		if opt == "RespectIgnoreDifferences=true" {
+			respects = true
+		}
+	}
+	if !respects {
+		t.Fatal("application example must set RespectIgnoreDifferences=true")
+	}
+}
+
+func TestArgoCDPluginConfig(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "examples", "argocd", "plugin.yaml"))
+	if err != nil {
+		t.Fatalf("read plugin config: %v", err)
+	}
+	var cm struct {
+		Data map[string]string `yaml:"data"`
+	}
+	if err := yaml.Unmarshal(data, &cm); err != nil {
+		t.Fatalf("parse plugin config: %v", err)
+	}
+	plugin := cm.Data["plugin.yaml"]
+	if !strings.Contains(plugin, "zonal-transformer --policy") {
+		t.Fatalf("plugin generate command missing the transformer:\n%s", plugin)
+	}
+	if !strings.Contains(plugin, "fileName: zonal-policy.yaml") {
+		t.Fatalf("plugin discovery missing the policy file name:\n%s", plugin)
 	}
 }
 

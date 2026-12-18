@@ -140,6 +140,10 @@ ignoreDifferences:
 Without `RespectIgnoreDifferences=true`, ignored fields are still applied
 during sync and the HPA's scaling is reset.
 
+For the complete setup (CMP sidecar, Helm post-renderer, policy mounting and the
+example `Application`), see [docs/argocd.md](docs/argocd.md) and
+[`examples/argocd/`](examples/argocd/).
+
 ## Migration workflow
 
 `coexist` (the default) keeps the source Deployment and HPA while adding the

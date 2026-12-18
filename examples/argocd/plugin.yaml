@@ -1,0 +1,29 @@
+# ConfigMap for an Argo CD config management plugin (CMP) sidecar.
+#
+# The zonal-transformer binary and the ZonalPolicy must be mounted into the
+# repo-server (or cmp-server) container at the paths used below. See
+# docs/argocd.md for the full setup.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zonal-transformer-plugin
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd
+data:
+  plugin.yaml: |
+    apiVersion: argoproj.io/v1alpha1
+    kind: ConfigManagementPlugin
+    metadata:
+      name: zonal-transformer
+    spec:
+      version: v0.1.0
+      # Argo CD feeds the rendered manifests on stdin and reads them back from
+      # stdout. The report is written to stderr, so it lands in the repo-server
+      # logs without corrupting the manifests.
+      generate:
+        command: [sh, -c]
+        args:
+          - zonal-transformer --policy /home/argocd/cmp-server/config/zonal-policy.yaml
+      discover:
+        fileName: zonal-policy.yaml

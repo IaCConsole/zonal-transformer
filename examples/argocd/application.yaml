@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: payments
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: payments
+  source:
+    repoURL: https://github.com/example/payments-deploy.git
+    targetRevision: main
+    path: overlays/prod
+    plugin:
+      name: zonal-transformer
+  # HPA owns spec.replicas. Without both of these, every sync resets scaling.
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+  syncPolicy:
+    syncOptions:
+      - RespectIgnoreDifferences=true
+      - CreateNamespace=false
