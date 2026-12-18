@@ -1,0 +1,180 @@
+# zonal-transformer
+
+A small, deterministic CLI that rewrites rendered Kubernetes manifests into a
+zonal, availability-aware layout for multi-AZ clusters.
+
+It is designed for teams that keep using upstream Helm charts and run
+Argo CD, EKS and Istio: the transformer sits between rendering and sync, so
+Argo CD still owns the final manifests.
+
+> **Status: early MVP (M0).** The current implementation normalizes
+> multi-document YAML streams only. Per-zone transformation lands in v0.1.
+
+## Why
+
+A single `Deployment` and a single `HPA` do not give you independent scaling per
+Availability Zone, nor a clear story for what happens when one AZ disappears.
+`zonal-transformer` aims to:
+
+- keep upstream Helm charts untouched;
+- generate one workload per AZ with independent autoscaling;
+- keep shared Services and Istio locality routing working;
+- make migrations, upgrades and rollbacks staged instead of one-shot;
+- fail closed instead of emitting unsafe manifests.
+
+## Design principles
+
+- **Static and deterministic.** No Kubernetes API access, no AWS credentials,
+  no live cluster state. Same input and policy produce the same output.
+- **Explicit opt-in.** Only workloads listed in the policy are transformed.
+- **Fail closed.** Nothing is written to stdout unless the whole stream
+  validates.
+- **Availability over simplicity.** Unsafe combinations are rejected or
+  reported, not silently accepted.
+
+## Usage
+
+```bash
+# normalize a rendered manifest stream
+cat rendered.yaml | zonal-transformer > normalized.yaml
+```
+
+Version:
+
+```bash
+zonal-transformer --version
+```
+
+Planned v0.1 interface:
+
+```bash
+helm template payments ./chart -f values.yaml \
+  | zonal-transformer --policy zonal-policy.yaml \
+  > rendered.yaml
+```
+
+## Policy (planned v0.1)
+
+The policy format is not implemented yet. The intended shape is:
+
+```yaml
+apiVersion: zonal-transformer.io/v1alpha1
+kind: ZonalPolicy
+
+metadata:
+  name: payments
+
+spec:
+  enabled: true
+  strategy: PerZone
+
+  zones:
+    - eu-west-1a
+    - eu-west-1b
+    - eu-west-1c
+
+  targets:
+    - kind: Deployment
+      namespace: payments
+      name: payments
+
+  replicas:
+    mode: perZone
+    minPerZone: 3
+    maxPerZone: 12
+
+  availability:
+    migrationMode: coexist
+    rollout:
+      maxUnavailable: 0
+      maxSurge: 1
+
+  topology:
+    key: topology.kubernetes.io/hostname
+    maxSkew: 1
+    whenUnsatisfiable: ScheduleAnyway
+```
+
+## Where it fits
+
+```text
+Git repository
+    |
+    v
+Argo CD Config Management Plugin (or Helm post-renderer)
+    |
+    v
+helm template
+    |
+    v
+zonal-transformer --policy ...
+    |
+    v
+manifest validation
+    |
+    v
+Argo CD sync
+    |
+    v
+Kubernetes (EKS, multi-AZ)
+```
+
+The transformer is intentionally usable outside Argo CD:
+
+```bash
+helm template app ./chart | zonal-transformer --policy policy.yaml | kubectl apply --dry-run=server -f -
+```
+
+## What it does not guarantee
+
+- `maxUnavailable: 0` and a PodDisruptionBudget do **not** by themselves
+  guarantee zero downtime.
+- The transformer cannot detect AZ outages or verify live endpoints; those are
+  runtime properties.
+- A Deployment pinned to one AZ cannot run in another AZ during an outage.
+  Surviving-zone capacity (N-1) is an operational input, not something static
+  transformation can verify.
+- N-1 capacity is never reported as verified unless real capacity data is
+  supplied.
+
+## Development
+
+Requires Go (see `go.mod`).
+
+```bash
+make check     # gofmt, go vet, go test
+make build     # bin/zonal-transformer
+```
+
+Releases are built with GoReleaser (`.goreleaser.yaml`) on `v*` tags. A local
+snapshot build:
+
+```bash
+goreleaser release --snapshot --clean
+```
+
+Layout:
+
+```text
+cmd/zonal-transformer/   CLI entrypoint
+internal/cli/            argument parsing, exit codes
+internal/manifests/      multi-document YAML stream handling
+internal/version/        build version
+```
+
+## Roadmap
+
+- [x] M0: repository scaffold, CLI, CI
+- [ ] M1: manifest I/O and deterministic serialization
+- [ ] M2: policy model and strict validation
+- [ ] M3: pre-transform safety validation
+- [ ] M4: per-zone Deployment transformation
+- [ ] M5: per-zone HPA transformation
+- [ ] M6: migration modes (`coexist` / `zonal`) and dry-run report
+- [ ] M7: golden tests, docs, `v0.1.0`
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
+
+Copyright 2026 IaCConsole.

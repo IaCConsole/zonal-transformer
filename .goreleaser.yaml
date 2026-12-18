@@ -1,0 +1,19 @@
+version: 2
+before:
+  hooks:
+    - go mod download
+builds:
+  - main: ./cmd/zonal-transformer
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/IaCConsole/zonal-transformer/internal/version.Version={{.Version}}
