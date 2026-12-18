@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strconv"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/IaCConsole/zonal-transformer/internal/manifests"
 	"github.com/IaCConsole/zonal-transformer/internal/policy"

@@ -143,9 +143,10 @@ admission validation.
 
 ## Kubernetes compatibility
 
-Typed views are pinned to `k8s.io/api` and `k8s.io/apimachinery` v0.38.0
-(Kubernetes 1.38 API types). Fields added by other Kubernetes versions are
-ignored by the typed view and preserved in the YAML tree.
+Supported target: Kubernetes 1.38 (the version currently run on EKS). Typed
+views are pinned to `k8s.io/api` and `k8s.io/apimachinery` v0.38.0. Fields from
+other Kubernetes versions are ignored by the typed view and preserved in the
+YAML tree.
 
 ## What it does not guarantee
 
@@ -158,6 +159,8 @@ ignored by the typed view and preserved in the YAML tree.
   transformation can verify.
 - N-1 capacity is never reported as verified unless real capacity data is
   supplied.
+- Duplicate YAML mapping keys are detected for scalar keys only; alias nodes
+  and complex keys are not exhaustively checked.
 
 ## Development
 

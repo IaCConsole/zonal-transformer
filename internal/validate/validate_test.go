@@ -186,6 +186,71 @@ func hpaWithTarget(t *testing.T, name string) string {
 	return replaceOnce(t, hpa, "    name: payments\n  minReplicas", "    name: "+name+"\n  minReplicas")
 }
 
+func TestTargetDeploymentTypedValidation(t *testing.T) {
+	const nullContainers = `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments
+  namespace: payments
+spec:
+  selector:
+    matchLabels:
+      app: payments
+  template:
+    metadata:
+      labels:
+        app: payments
+    spec:
+      containers: null
+`
+
+	tests := []struct {
+		name    string
+		pol     string
+		docs    []string
+		wantErr string
+	}{
+		{
+			name:    "containers null decodes but is invalid",
+			pol:     basePolicy,
+			docs:    []string{nullContainers},
+			wantErr: "containers must not be empty",
+		},
+		{
+			name:    "malformed replicas type",
+			pol:     basePolicy,
+			docs:    []string{replaceOnce(t, deployment, "replicas: 3", `replicas: "three"`)},
+			wantErr: "decode",
+		},
+		{
+			name:    "unsupported Deployment apiVersion",
+			pol:     basePolicy,
+			docs:    []string{replaceOnce(t, deployment, "apiVersion: apps/v1", "apiVersion: apps/v1beta1")},
+			wantErr: "not a apps/v1 Deployment",
+		},
+		{
+			name: "request exceeds limit",
+			pol:  basePolicy,
+			docs: []string{replaceOnce(t, deployment, "          readinessProbe:",
+				"          resources:\n            requests:\n              cpu: 500m\n            limits:\n              cpu: 100m\n          readinessProbe:")},
+			wantErr: "exceeds limit",
+		},
+		{
+			name:    "invalid metadata name",
+			pol:     policyWithTarget(t, "Bad_Name"),
+			docs:    []string{replaceOnce(t, deployment, "  name: payments\n  namespace: payments", "  name: Bad_Name\n  namespace: payments")},
+			wantErr: "metadata.name",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rep := runValidation(t, tt.pol, tt.docs...)
+			assertFinding(t, rep, SeverityError, tt.wantErr)
+		})
+	}
+}
+
 func runValidation(t *testing.T, pol string, docs ...string) Report {
 	t.Helper()
 	p, err := policy.Parse([]byte(pol))

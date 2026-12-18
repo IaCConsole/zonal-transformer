@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/IaCConsole/zonal-transformer/internal/manifests"
 	"github.com/IaCConsole/zonal-transformer/internal/naming"
 	"github.com/IaCConsole/zonal-transformer/internal/policy"
@@ -23,6 +25,7 @@ func PreTransform(resources []*manifests.Resource, p *policy.Policy) Report {
 
 	checkReservedLabels(targets, &rep)
 	checkDuplicateSelectors(idx, targets, &rep)
+	checkTargetDeployments(targets, &rep)
 	checkZoneScheduling(targets, p, &rep)
 	hpaManaged := checkHPAs(idx, targets, p, &rep)
 	checkReplicaSafety(targets, hpaManaged, &rep)
@@ -86,19 +89,26 @@ func namespacesFor(idx *index, kind, name string) []string {
 
 func checkReservedLabels(targets *targetSet, rep *Report) {
 	for _, t := range targets.list {
-		locations := []struct {
-			name   string
-			labels map[string]string
-		}{
-			{"metadata.labels", manifests.StringMap(t.Get("metadata", "labels"))},
-			{"pod template labels", manifests.StringMap(t.Get("spec", "template", "metadata", "labels"))},
+		checkReservedKeys(rep, t, "metadata.labels", manifests.StringMap(t.Get("metadata", "labels")))
+		checkReservedKeys(rep, t, "pod template labels", manifests.StringMap(t.Get("spec", "template", "metadata", "labels")))
+		checkReservedKeys(rep, t, "spec.selector.matchLabels", manifests.StringMap(t.Get("spec", "selector", "matchLabels")))
+
+		exprs := t.Get("spec", "selector", "matchExpressions")
+		if exprs == nil || exprs.Kind != yaml.SequenceNode {
+			continue
 		}
-		for _, loc := range locations {
-			for _, k := range sortedKeys(loc.labels) {
-				if strings.HasPrefix(k, naming.LabelPrefix) {
-					rep.Errorf(t.String(), "%s contains reserved label %q", loc.name, k)
-				}
+		for _, e := range exprs.Content {
+			if k := manifests.MappingValue(e, "key"); k != nil && strings.HasPrefix(k.Value, naming.LabelPrefix) {
+				rep.Errorf(t.String(), "spec.selector.matchExpressions references reserved label %q", k.Value)
 			}
+		}
+	}
+}
+
+func checkReservedKeys(rep *Report, t *manifests.Resource, location string, values map[string]string) {
+	for _, k := range sortedKeys(values) {
+		if strings.HasPrefix(k, naming.LabelPrefix) {
+			rep.Errorf(t.String(), "%s contains reserved label %q", location, k)
 		}
 	}
 }

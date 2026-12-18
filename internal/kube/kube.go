@@ -13,7 +13,7 @@ package kube
 import (
 	"fmt"
 
-	yamlv3 "gopkg.in/yaml.v3"
+	yamlv3 "go.yaml.in/yaml/v3"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	sigsyaml "sigs.k8s.io/yaml"
@@ -81,6 +81,10 @@ func requireKind(r *manifests.Resource, group, version, kind string) error {
 // checkDuplicateKeys rejects ambiguous mappings before typed decoding. Two
 // mappings with the same key can make the typed view disagree with the YAML
 // node tree (which preserves both entries).
+//
+// Scope: scalar keys within one document tree. Alias nodes are not followed,
+// and complex (non-scalar) mapping keys are not checked. This is a targeted
+// guard, not comprehensive YAML duplicate-key detection.
 func checkDuplicateKeys(n *yamlv3.Node) error {
 	if n == nil {
 		return nil
