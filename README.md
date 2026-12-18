@@ -194,6 +194,9 @@ The transformer is intentionally usable outside Argo CD:
 helm template app ./chart | zonal-transformer --policy policy.yaml | kubectl apply --dry-run=server -f -
 ```
 
+See [docs/architecture.md](docs/architecture.md) for the pipeline, package
+boundaries and invariants.
+
 ## Manifest preservation
 
 Resources stay YAML nodes and are re-emitted from that tree, never from typed
