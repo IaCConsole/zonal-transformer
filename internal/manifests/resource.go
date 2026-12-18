@@ -82,6 +82,39 @@ func (r *Resource) Version() string {
 // Metadata returns the metadata mapping, or nil.
 func (r *Resource) Metadata() *yaml.Node { return r.metadata() }
 
+// Get returns the value at a mapping path, or nil if any segment is missing.
+//
+//	image := r.Get("spec", "template", "spec", "containers")
+func (r *Resource) Get(path ...string) *yaml.Node {
+	n := r.Object()
+	for _, key := range path {
+		n = mappingValue(n, key)
+		if n == nil {
+			return nil
+		}
+	}
+	return n
+}
+
+// MappingValue returns the value node for key in a mapping, or nil.
+func MappingValue(m *yaml.Node, key string) *yaml.Node { return mappingValue(m, key) }
+
+// StringMap decodes a mapping of scalar values. It returns nil for nil or
+// non-mapping input.
+func StringMap(n *yaml.Node) map[string]string {
+	if n == nil || n.Kind != yaml.MappingNode {
+		return nil
+	}
+	out := make(map[string]string, len(n.Content)/2)
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := n.Content[i], n.Content[i+1]
+		if k.Kind == yaml.ScalarNode && v.Kind == yaml.ScalarNode {
+			out[k.Value] = v.Value
+		}
+	}
+	return out
+}
+
 func (r *Resource) metadata() *yaml.Node {
 	return mappingValue(r.Object(), "metadata")
 }
