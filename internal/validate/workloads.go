@@ -72,6 +72,14 @@ func checkServices(resources []*manifests.Resource, rep *Report) {
 			rep.Warnf(svc.String(), "selector matches no rendered workload pod template")
 		case 1:
 		default:
+			keys := map[string]bool{}
+			for _, w := range matches {
+				keys[logicalWorkloadKey(w.r)] = true
+			}
+			if len(keys) == 1 {
+				// Multiple zonal copies of one workload are expected.
+				continue
+			}
 			names := make([]string, len(matches))
 			for i, w := range matches {
 				names[i] = w.r.String()
@@ -79,6 +87,19 @@ func checkServices(resources []*manifests.Resource, rep *Report) {
 			rep.Warnf(svc.String(), "selector matches %d workloads (%s); endpoints will be shared", len(matches), strings.Join(names, ", "))
 		}
 	}
+}
+
+// logicalWorkloadKey collapses generated zonal copies of one source workload
+// into a single key, so a Service selecting all of them is not reported as
+// selecting unrelated workloads.
+func logicalWorkloadKey(r *manifests.Resource) string {
+	labels := manifests.StringMap(r.Get("metadata", "labels"))
+	if labels[naming.LabelManagedBy] == naming.ManagedByValue {
+		if src := labels[naming.LabelSource]; src != "" {
+			return "Deployment/" + r.Namespace() + "/" + src
+		}
+	}
+	return r.Kind() + "/" + r.Namespace() + "/" + r.Name()
 }
 
 func checkReplicaSafety(targets *targetSet, hpaManaged map[string]bool, rep *Report) {

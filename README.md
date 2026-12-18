@@ -7,9 +7,9 @@ It is designed for teams that keep using upstream Helm charts and run
 Argo CD, EKS and Istio: the transformer sits between rendering and sync, so
 Argo CD still owns the final manifests.
 
-> **Status: early MVP (M6).** The CLI now runs the full policy pipeline with a
-> dry-run report. Argo CD deployment packaging and end-to-end field validation
-> are the remaining M7 work.
+> **Status: early MVP (M7).** The CLI runs the full policy pipeline with a
+> dry-run report and idempotent re-runs. Argo CD deployment packaging and
+> end-to-end field validation are the remaining M7 work.
 
 ## Why
 
@@ -241,6 +241,8 @@ YAML tree.
 - HPA-managed generated Deployments keep `spec.replicas` at the per-zone
   minimum, so Argo CD must be configured as described above.
 - Generated names are deterministic and stable across runs.
+- Re-running on already transformed output is idempotent: generated resources
+  are preserved, not duplicated, in both `coexist` and `zonal` modes.
 - The policy API is `v1alpha1` and may change before v1.0.
 
 ## Known limitations and open concerns
@@ -260,7 +262,9 @@ Kept up to date as the project evolves.
 - Duplicate YAML mapping keys are detected for scalar keys only; aliases and
   complex keys are not exhaustively checked.
 - Typed views are pinned to Kubernetes 1.38 API types.
-- Full-stream idempotency in `zonal` mode is deferred to M7.
+- Re-runs are idempotent but do not re-derive generated resources from a
+  changed policy; in `zonal` mode the source workload no longer exists, so edit
+  the policy before the first cutover or regenerate from the source manifests.
 - Existing PDBs keep their global scope after transformation.
 - Single-replica workloads can be transformed but cannot provide zero-downtime
   guarantees.

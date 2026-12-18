@@ -179,6 +179,15 @@ func encodeResource(t *testing.T, r *manifests.Resource) string {
 	return string(out)
 }
 
+func encodeResources(t *testing.T, resources []*manifests.Resource) string {
+	t.Helper()
+	out, err := manifests.EncodeStream(resources)
+	if err != nil {
+		t.Fatalf("EncodeStream: %v", err)
+	}
+	return string(out)
+}
+
 func TestPerZoneSplit(t *testing.T) {
 	res := run(t, policyZonal(t), srcDeployment, srcService)
 	if len(res.Resources) != 4 {
@@ -555,6 +564,82 @@ func TestTransformIsDeterministic(t *testing.T) {
 	}
 	if !bytes.Equal(a, b) {
 		t.Fatalf("transform is not deterministic:\n%s\n---\n%s", a, b)
+	}
+}
+
+func TestTransformIsIdempotent(t *testing.T) {
+	for name, pol := range map[string]string{
+		"coexist": transformPolicy,
+		"zonal":   policyZonal(t),
+	} {
+		t.Run(name, func(t *testing.T) {
+			first := run(t, pol, srcDeployment, srcService, srcHPA)
+			firstOut := encodeResources(t, first.Resources)
+
+			second, err := Transform(decode(t, firstOut), parsePolicy(t, pol))
+			if err != nil {
+				t.Fatalf("second Transform: %v", err)
+			}
+			secondOut := encodeResources(t, second.Resources)
+			if firstOut != secondOut {
+				t.Fatalf("second run changed the stream\n--- first ---\n%s\n--- second ---\n%s", firstOut, secondOut)
+			}
+		})
+	}
+}
+
+func TestZonalRerunWithoutSourceSucceeds(t *testing.T) {
+	first := run(t, policyZonal(t), srcDeployment)
+	ids := manifests.IDs(first.Resources)
+	if len(ids) != 3 {
+		t.Fatalf("got %d resources, want 3 zonal Deployments", len(ids))
+	}
+	second, err := Transform(decode(t, encodeResources(t, first.Resources)), parsePolicy(t, policyZonal(t)))
+	if err != nil {
+		t.Fatalf("Transform: %v", err)
+	}
+	if got := manifests.IDs(second.Resources); strings.Join(got, ",") != strings.Join(ids, ",") {
+		t.Fatalf("resources changed: %v -> %v", ids, got)
+	}
+}
+
+func TestPartialZonalOutputFailsClosed(t *testing.T) {
+	first := run(t, policyZonal(t), srcDeployment)
+	partial := first.Resources[:2]
+	err := func() error {
+		_, err := Transform(decode(t, encodeResources(t, partial)), parsePolicy(t, policyZonal(t)))
+		return err
+	}()
+	if err == nil {
+		t.Fatal("expected an error for a partially transformed stream")
+	}
+	if !strings.Contains(err.Error(), "target not found") {
+		t.Fatalf("error = %q, want target not found", err)
+	}
+}
+
+func TestUnmanagedGeneratedNameStillFails(t *testing.T) {
+	existing := `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-eu-west-1a
+  namespace: payments
+spec:
+  selector:
+    matchLabels:
+      app: other
+  template:
+    metadata:
+      labels:
+        app: other
+    spec:
+      containers:
+        - name: api
+          image: example/other:1
+`
+	err := runErr(t, transformPolicy, srcDeployment, existing)
+	if !strings.Contains(err.Error(), "collides with existing") {
+		t.Fatalf("error = %q, want a collision", err)
 	}
 }
 

@@ -56,6 +56,11 @@ func resolveTargets(idx *index, p *policy.Policy, rep *Report) *targetSet {
 		}
 		matches := idx.find(target.Kind, target.Namespace, target.Name)
 		if len(matches) == 0 {
+			if target.Kind == "Deployment" && alreadyZonal(idx, target, p) {
+				// Re-running on already transformed output: every zone's
+				// generated Deployment exists, so there is nothing to resolve.
+				continue
+			}
 			msg := "target not found in rendered manifests"
 			if others := namespacesFor(idx, target.Kind, target.Name); len(others) > 0 {
 				msg += fmt.Sprintf(" (same name exists in namespace(s): %s)", strings.Join(others, ", "))
@@ -85,6 +90,38 @@ func namespacesFor(idx *index, kind, name string) []string {
 		}
 	}
 	return out
+}
+
+// alreadyZonal reports whether the target has already been transformed: every
+// zone's generated Deployment exists and is owned by this transformer. It lets
+// a second run over transformed manifests pass through instead of failing with
+// "target not found".
+func alreadyZonal(idx *index, target policy.Target, p *policy.Policy) bool {
+	if len(p.Spec.Zones) == 0 {
+		return false
+	}
+	for _, zone := range p.Spec.Zones {
+		name := naming.ZonalName(target.Name, zone)
+		found := false
+		for _, r := range idx.find("Deployment", target.Namespace, name) {
+			if !isManaged(r) {
+				continue
+			}
+			labels := manifests.StringMap(r.Get("metadata", "labels"))
+			if labels[naming.LabelSource] != naming.LabelValue(target.Name) {
+				continue
+			}
+			if labels[naming.LabelZone] != naming.LabelValue(zone) {
+				continue
+			}
+			found = true
+			break
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }
 
 func checkReservedLabels(targets *targetSet, rep *Report) {
@@ -168,7 +205,8 @@ func checkGeneratedName(rep *Report, idx *index, src *manifests.Resource, group,
 			continue
 		}
 		if isManaged(existing) {
-			rep.Warnf(src.String(), "input already contains generated %s %s; it will be regenerated", kind, existing.String())
+			// Managed output from an earlier run is preserved by the
+			// idempotent transform, so it is not a conflict.
 			continue
 		}
 		rep.Errorf(src.String(), "generated %s %s collides with existing %s", kind, existing.String(), existing.ID())

@@ -234,6 +234,23 @@ func TestDisabledPolicyPassesThrough(t *testing.T) {
 	}
 }
 
+func TestZonalModeIsIdempotent(t *testing.T) {
+	pol := strings.Replace(testPolicy, "  replicas:", "  availability:\n    migrationMode: zonal\n  replicas:", 1)
+	path := writePolicy(t, pol)
+
+	code, first, stderr := run(t, []string{"--policy", path}, testDeployment)
+	if code != ExitOK {
+		t.Fatalf("first run exit code = %d (stderr: %s)", code, stderr)
+	}
+	code, second, stderr := run(t, []string{"--policy", path, "--strict"}, first)
+	if code != ExitOK {
+		t.Fatalf("second run exit code = %d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	if second != first {
+		t.Fatalf("second run changed the stream\n--- first ---\n%s\n--- second ---\n%s", first, second)
+	}
+}
+
 func TestPolicyRequiredForDryRun(t *testing.T) {
 	code, _, stderr := run(t, []string{"--dry-run"}, testDeployment)
 	if code != ExitInvalid {
