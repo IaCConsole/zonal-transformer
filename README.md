@@ -7,8 +7,9 @@ It is designed for teams that keep using upstream Helm charts and run
 Argo CD, EKS and Istio: the transformer sits between rendering and sync, so
 Argo CD still owns the final manifests.
 
-> **Status: early MVP (M0).** The current implementation normalizes
-> multi-document YAML streams only. Per-zone transformation lands in v0.1.
+> **Status: early MVP (M1).** The current implementation parses and re-encodes
+> Kubernetes manifest streams deterministically. Policy-driven transformation
+> lands in v0.1.
 
 ## Why
 
@@ -165,7 +166,7 @@ internal/version/        build version
 ## Roadmap
 
 - [x] M0: repository scaffold, CLI, CI
-- [ ] M1: manifest I/O and deterministic serialization
+- [x] M1: manifest I/O and deterministic serialization
 - [ ] M2: policy model and strict validation
 - [ ] M3: pre-transform safety validation
 - [ ] M4: per-zone Deployment transformation
