@@ -7,9 +7,9 @@ It is designed for teams that keep using upstream Helm charts and run
 Argo CD, EKS and Istio: the transformer sits between rendering and sync, so
 Argo CD still owns the final manifests.
 
-> **Status: early MVP (M7).** The CLI runs the full policy pipeline with a
-> dry-run report and idempotent re-runs. Argo CD deployment packaging and
-> end-to-end field validation are the remaining M7 work.
+> **Status: v0.1.0 (early MVP).** The CLI runs the full policy pipeline with a
+> dry-run report, idempotent re-runs and Argo CD integration examples. Vendor
+> chart golden fixtures are still skipped; see Known limitations.
 
 ## Why
 
@@ -321,7 +321,8 @@ internal/version/        build version
 - [x] M4: per-zone Deployment transformation
 - [x] M5: per-zone HPA transformation
 - [x] M6: migration modes (`coexist` / `zonal`), dry-run report and CLI pipeline
-- [ ] M7: golden tests, docs, `v0.1.0`
+- [x] M7: docs, migration tests, schema validation, `v0.1.0` (vendor chart
+  golden fixtures skipped)
 
 ## License
 
