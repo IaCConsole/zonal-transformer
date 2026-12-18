@@ -1,0 +1,268 @@
+# Source: payments/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments
+  namespace: payments
+  labels:
+    app: payments
+  annotations:
+    vendor.example.com/keep: "yes"
+spec:
+  replicas: 6
+  selector:
+    matchLabels:
+      app: payments
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 2
+      maxSurge: 2
+  template:
+    metadata:
+      labels:
+        app: payments
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/os
+                    operator: In
+                    values: [linux]
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          minDomains: 3
+          labelSelector:
+            matchLabels:
+              app: payments
+      containers:
+        - name: api
+          image: example/api:1
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+---
+# Source: payments/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-eu-west-1a
+  namespace: payments
+  labels:
+    app: payments
+    zonal-transformer.io/zone: eu-west-1a
+    zonal-transformer.io/source: payments
+    zonal-transformer.io/policy: payments
+    zonal-transformer.io/managed-by: zonal-transformer
+  annotations:
+    vendor.example.com/keep: "yes"
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: payments
+      zonal-transformer.io/zone: eu-west-1a
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: payments
+        zonal-transformer.io/zone: eu-west-1a
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/os
+                    operator: In
+                    values: [linux]
+                  - key: topology.kubernetes.io/zone
+                    operator: In
+                    values:
+                      - eu-west-1a
+      containers:
+        - name: api
+          image: example/api:1
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: payments
+              zonal-transformer.io/zone: eu-west-1a
+---
+# Source: payments/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-eu-west-1b
+  namespace: payments
+  labels:
+    app: payments
+    zonal-transformer.io/zone: eu-west-1b
+    zonal-transformer.io/source: payments
+    zonal-transformer.io/policy: payments
+    zonal-transformer.io/managed-by: zonal-transformer
+  annotations:
+    vendor.example.com/keep: "yes"
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: payments
+      zonal-transformer.io/zone: eu-west-1b
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: payments
+        zonal-transformer.io/zone: eu-west-1b
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/os
+                    operator: In
+                    values: [linux]
+                  - key: topology.kubernetes.io/zone
+                    operator: In
+                    values:
+                      - eu-west-1b
+      containers:
+        - name: api
+          image: example/api:1
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: payments
+              zonal-transformer.io/zone: eu-west-1b
+---
+# Source: payments/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-eu-west-1c
+  namespace: payments
+  labels:
+    app: payments
+    zonal-transformer.io/zone: eu-west-1c
+    zonal-transformer.io/source: payments
+    zonal-transformer.io/policy: payments
+    zonal-transformer.io/managed-by: zonal-transformer
+  annotations:
+    vendor.example.com/keep: "yes"
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: payments
+      zonal-transformer.io/zone: eu-west-1c
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: payments
+        zonal-transformer.io/zone: eu-west-1c
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/os
+                    operator: In
+                    values: [linux]
+                  - key: topology.kubernetes.io/zone
+                    operator: In
+                    values:
+                      - eu-west-1c
+      containers:
+        - name: api
+          image: example/api:1
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: payments
+              zonal-transformer.io/zone: eu-west-1c
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payments
+  namespace: payments
+spec:
+  selector:
+    app: payments
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: payments
+  namespace: payments
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: payments
+  minReplicas: 6
+  maxReplicas: 18
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payments-config
+  namespace: payments
+data:
+  config.yaml: |
+    server:
+      port: 8080

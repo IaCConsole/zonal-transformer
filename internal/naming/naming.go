@@ -23,6 +23,34 @@ const (
 // names usable as label values and in most tooling.
 const MaxNameLength = 63
 
+// MaxLabelValueLength is the Kubernetes limit for a label value.
+const MaxLabelValueLength = 63
+
+// LabelValue turns s into a valid, bounded label value. Invalid characters
+// become dashes; long values are truncated with a hash suffix.
+func LabelValue(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+	}
+	out := strings.Trim(b.String(), "-_.")
+	if out == "" {
+		return "unknown"
+	}
+	if len(out) <= MaxLabelValueLength {
+		return out
+	}
+	sum := sha256.Sum256([]byte(out))
+	hash := hex.EncodeToString(sum[:4])
+	return strings.TrimRight(out[:MaxLabelValueLength-len(hash)-1], "-_.") + "-" + hash
+}
+
 // ZonalName returns a deterministic name for a zonal copy of base: the base
 // name plus a sanitized zone suffix, truncated with a hash when too long.
 func ZonalName(base, zone string) string {

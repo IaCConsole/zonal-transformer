@@ -7,10 +7,10 @@ It is designed for teams that keep using upstream Helm charts and run
 Argo CD, EKS and Istio: the transformer sits between rendering and sync, so
 Argo CD still owns the final manifests.
 
-> **Status: early MVP (M3).** The current implementation parses and re-encodes
+> **Status: early MVP (M4).** The current implementation parses and re-encodes
 > Kubernetes manifest streams deterministically, strictly validates a
-> `ZonalPolicy`, and runs pre-transform safety checks. Transformation lands in
-> v0.1.
+> `ZonalPolicy`, runs pre-transform safety checks, and splits Deployments per
+> zone. HPA fan-out lands next.
 
 ## Why
 
@@ -171,7 +171,7 @@ internal/version/        build version
 - [x] M1: manifest I/O and deterministic serialization
 - [x] M2: policy model and strict validation
 - [x] M3: pre-transform safety validation
-- [ ] M4: per-zone Deployment transformation
+- [x] M4: per-zone Deployment transformation
 - [ ] M5: per-zone HPA transformation
 - [ ] M6: migration modes (`coexist` / `zonal`) and dry-run report
 - [ ] M7: golden tests, docs, `v0.1.0`

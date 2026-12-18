@@ -39,3 +39,29 @@ func TestZonalNameIsBoundedAndDeterministic(t *testing.T) {
 		t.Fatalf("different zones produced the same truncated name %q", first)
 	}
 }
+
+func TestLabelValue(t *testing.T) {
+	tests := []struct {
+		in, want string
+	}{
+		{in: "eu-west-1a", want: "eu-west-1a"},
+		{in: "payments", want: "payments"},
+		{in: "bad value!", want: "bad-value"},
+		{in: "", want: "unknown"},
+	}
+	for _, tt := range tests {
+		if got := LabelValue(tt.in); got != tt.want {
+			t.Fatalf("LabelValue(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+
+	long := strings.Repeat("x", 100)
+	first := LabelValue(long)
+	second := LabelValue(long)
+	if len(first) > MaxLabelValueLength {
+		t.Fatalf("label value length %d exceeds %d", len(first), MaxLabelValueLength)
+	}
+	if first != second {
+		t.Fatalf("LabelValue is not deterministic: %q != %q", first, second)
+	}
+}

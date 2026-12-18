@@ -1,0 +1,16 @@
+apiVersion: zonal-transformer.io/v1alpha1
+kind: ZonalPolicy
+metadata:
+  name: payments
+spec:
+  enabled: true
+  strategy: PerZone
+  zones: [eu-west-1a, eu-west-1b, eu-west-1c]
+  targets:
+    - kind: Deployment
+      namespace: payments
+      name: payments
+  replicas:
+    mode: perZone
+    minPerZone: 3
+    maxPerZone: 12
